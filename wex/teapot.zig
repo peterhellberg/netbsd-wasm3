@@ -182,7 +182,29 @@ fn loadTeapot() void {
 }
 
 export fn boot() void {
+    set_palette();
     loadTeapot();
+}
+
+// Celadon glaze ramp: index 0 is the backdrop, 1 the light marker, and 2..15
+// run dark to bright for the flat-shaded faces.
+fn set_palette() void {
+    wex.pal(0, 0x070D12);
+    wex.pal(1, 0xFFCF70);
+    wex.pal(2, 0x10231F);
+    wex.pal(3, 0x16312B);
+    wex.pal(4, 0x1D4038);
+    wex.pal(5, 0x255046);
+    wex.pal(6, 0x2E6155);
+    wex.pal(7, 0x397365);
+    wex.pal(8, 0x468676);
+    wex.pal(9, 0x559A87);
+    wex.pal(10, 0x68AE98);
+    wex.pal(11, 0x7EC2AB);
+    wex.pal(12, 0x98D4BD);
+    wex.pal(13, 0xB8E6CF);
+    wex.pal(14, 0xDCF3DF);
+    wex.pal(15, 0xFFFBE8);
 }
 
 const light_presets = [3]Vec3{
@@ -410,25 +432,11 @@ export fn update() void {
     }
 
     for (sorted[0..cmd_cnt]) |c| {
-        wex.line(
+        wex.tri(
             c.sx0,
             c.sy0,
             c.sx1,
             c.sy1,
-            c.shade,
-        );
-
-        wex.line(
-            c.sx1,
-            c.sy1,
-            c.sx2,
-            c.sy2,
-            c.shade,
-        );
-
-        wex.line(
-            c.sx0,
-            c.sy0,
             c.sx2,
             c.sy2,
             c.shade,
