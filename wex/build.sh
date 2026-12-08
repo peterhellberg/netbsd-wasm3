@@ -15,3 +15,6 @@ zig cc -target "$target" -mcpu=750 -O2 -std=c11 -Wall -Wextra \
 
 zig build-exe "$here/cart.zig" -target wasm32-freestanding -O ReleaseSmall \
     -fno-entry --export=boot --export=update -femit-bin="$here/cart.wasm"
+
+zig build-exe "$here/teapot.zig" -target wasm32-freestanding -O ReleaseSmall \
+    -fno-entry --export=boot --export=update -femit-bin="$here/teapot.wasm"
