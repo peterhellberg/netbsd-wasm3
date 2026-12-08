@@ -1,0 +1,5 @@
+.zig-cache/
+zig-out/
+wex/m3/
+wex/wex
+bin/wasm3
