@@ -9,8 +9,8 @@
 
 const wex = @import("wex.zig");
 
-const W = wex.W;
-const H = wex.H;
+const W = wex.WIDTH;
+const H = wex.HEIGHT;
 
 const N = 6; // max drops in flight
 const PADDLE_W = 28;
