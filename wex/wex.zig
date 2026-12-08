@@ -2,8 +2,8 @@
 // Import with: const wex = @import("wex.zig");
 
 // ---- Display ----
-pub const W = 320;
-pub const H = 180;
+pub const WIDTH = 320;
+pub const HEIGHT = 180;
 
 pub extern fn cls(color: i32) void;
 pub extern fn pset(x: i32, y: i32, color: i32) void;
@@ -19,6 +19,8 @@ pub extern fn btnp(button: i32) i32;
 // ---- Buttons ----
 pub const LEFT: i32 = 0;
 pub const RIGHT: i32 = 1;
+pub const UP: i32 = 2;
+pub const DOWN: i32 = 3;
 pub const Z: i32 = 4;
 pub const X: i32 = 5;
 
