@@ -1,0 +1,51 @@
+# Wii WASM — wasm3 + wex on NetBSD/powerpc
+
+A small toolkit for running WebAssembly on a Nintendo Wii running NetBSD, cross-compiled from a host machine with [Zig](https://ziglang.org).
+
+## Contents
+
+```
+.
+├── bin/wasm3           wasm3 CLI, cross-built for NetBSD/powerpc (750 CPU)
+├── build.sh            Cross-builds wasm3 via Zig, applying the NetBSD WASI patch
+├── netbsd-wasi.patch   Keeps a fresh wasm3 checkout buildable on NetBSD
+├── examples/           Zig sources + prebuilt .wasm modules (fib, hello, sum)
+└── wex/                wex: a tiny fantasy console running on the Wii
+```
+
+## wasm3 CLI
+
+`build.sh` cross-compiles [wasm3](https://github.com/peterhellberg/wasm3) for `powerpc-netbsd.11.0` with `-Dcpu=750` (the Wii's Broadway core) in `ReleaseFast`:
+
+```sh
+./build.sh
+```
+
+Before building, it applies `netbsd-wasi.patch` to the wasm3 checkout so WASI works on NetBSD (Zig 0.17's bundled NetBSD libc stops at 11.0; the resulting binaries run on 11.1).
+
+Run a module on the Wii:
+
+```sh
+./bin/wasm3 examples/fib.wasm 30
+```
+
+## wex — fantasy console
+
+`wex` is a small fantasy console that runs `cart.wasm` inside wasm3. It draws to the framebuffer and reads input from the keyboard, using wscons interfaces:
+
+```c
+#include <dev/wscons/wsconsio.h>
+#include <dev/wscons/wsksymdef.h>
+```
+
+Build it with `wex/build.sh` (links against the prebuilt `wex/m3/lib/libm3.a`). Write your own carts in Zig — `cart.zig` is the starter template.
+
+## Requirements
+
+- Zig (built with 0.17.1) with `powerpc-netbsd` target support
+- A wasm3 checkout at `../../GitHub/peterhellberg/wasm3` (see `build.sh`)
+- NetBSD 11.1 on the Wii to run the binaries
+
+## License
+
+Same terms as the respective upstream projects (wasm3: MIT).
