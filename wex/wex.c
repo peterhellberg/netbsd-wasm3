@@ -226,6 +226,9 @@ static void open_framebuffer (void)
     if (scale < 1) {
         scale = 1;
     }
+    if (scale > 8) {
+        scale = 8; // row buffer in present() is sized for this
+    }
     view_w = fb_w / scale;
     if (view_w > WEX_W) {
         view_w = WEX_W;
@@ -335,19 +338,22 @@ static void put_pixel (uint8_t* dst, uint8_t index)
 static void present (void)
 {
     size_t bpp = (size_t)(fb_depth / 8);
-    size_t row_len = (size_t)view_w * bpp;
-    uint8_t row[WEX_W * 4];
+    size_t row_len = (size_t)view_w * (size_t)scale * bpp;
+    uint8_t row[WEX_W * 8 * 4]; // scale is capped at 8 in open_framebuffer()
 
     for (int y = 0; y < view_h; y++) {
         for (int x = 0; x < view_w; x++) {
-            put_pixel(row + (size_t)x * bpp, screen[y * WEX_W + x]);
+            uint8_t pixel[4];
+            put_pixel(pixel, screen[y * WEX_W + x]);
+            for (int sx = 0; sx < scale; sx++) {
+                memcpy(row + ((size_t)x * (size_t)scale + (size_t)sx) * bpp,
+                       pixel, bpp);
+            }
         }
         for (int sy = 0; sy < scale; sy++) {
             uint8_t* dst = fb_mem + (size_t)(oy + y * scale + sy) * fb_stride
                            + (size_t)ox * bpp;
-            for (int sx = 0; sx < scale; sx++) {
-                memcpy(dst + (size_t)sx * row_len, row, row_len);
-            }
+            memcpy(dst, row, row_len);
         }
     }
 }
