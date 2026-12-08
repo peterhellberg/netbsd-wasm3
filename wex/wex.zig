@@ -10,11 +10,17 @@ pub extern fn pset(x: i32, y: i32, color: i32) void;
 pub extern fn rect(x: i32, y: i32, w: i32, h: i32, color: i32) void;
 pub extern fn circ(x: i32, y: i32, r: i32, color: i32) void;
 pub extern fn line(x0: i32, y0: i32, x1: i32, y1: i32, color: i32) void;
+pub extern fn tri(x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, color: i32) void;
+pub extern fn blit(data: [*]const u8, x: i32, y: i32, w: i32, h: i32, key: i32) void;
+pub extern fn pal(index: i32, rgb: i32) void;
 pub extern fn text(s: [*:0]const u8, x: i32, y: i32, color: i32) void;
 
 // ---- Input ----
 pub extern fn btn(button: i32) i32;
 pub extern fn btnp(button: i32) i32;
+pub extern fn mx() i32;
+pub extern fn my() i32;
+pub extern fn mbtn(button: i32) i32;
 
 // ---- Buttons ----
 pub const LEFT: i32 = 0;

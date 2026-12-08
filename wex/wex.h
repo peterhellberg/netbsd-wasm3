@@ -30,8 +30,14 @@ WEX_IMPORT("pset") void pset(int x, int y, int color);
 WEX_IMPORT("rect") void rect(int x, int y, int w, int h, int color);
 WEX_IMPORT("circ") void circ(int x, int y, int r, int color);
 WEX_IMPORT("line") void line(int x0, int y0, int x1, int y1, int color);
+WEX_IMPORT("tri")  void tri(int x1, int y1, int x2, int y2, int x3, int y3, int color);
+WEX_IMPORT("blit") void blit(const void* data, int x, int y, int w, int h, int key);
+WEX_IMPORT("pal")  void pal(int index, int rgb);
 WEX_IMPORT("text") void text(const char* s, int x, int y, int color);
 WEX_IMPORT("btn")  int  btn(int button);
 WEX_IMPORT("btnp") int  btnp(int button);
+WEX_IMPORT("mx")   int  mx(void);
+WEX_IMPORT("my")   int  my(void);
+WEX_IMPORT("mbtn") int  mbtn(int button);
 
 #endif // WEX_H

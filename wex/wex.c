@@ -22,7 +22,7 @@
 #define WEX_W 320
 #define WEX_H 180
 
-static const uint8_t palette[16][3] = {
+static uint8_t palette[16][3] = {
     {26, 28, 44},    {93, 39, 93},    {177, 62, 83},  {239, 125, 87},
     {255, 205, 117}, {167, 240, 112}, {56, 183, 100}, {37, 113, 121},
     {41, 54, 111},   {59, 93, 201},   {65, 166, 246}, {115, 239, 247},
@@ -140,11 +140,17 @@ static void on_signal(int signal_number) {
   quit_requested = 1;
 }
 
-static int fb_fd = -1, kbd_fd = -1;
+static int fb_fd = -1, kbd_fd = -1, mouse_fd = -1;
 static uint8_t *fb_mem;
 static size_t fb_size, fb_stride;
 static int fb_depth, fb_w, fb_h, scale, ox, oy, view_w, view_h;
 static uint32_t red_off, red_size, green_off, green_size, blue_off, blue_size;
+
+// Mouse state in logical screen coordinates. The device is optional: a Wii
+// without a USB mouse or pointer just leaves these at zero.
+static int mouse_x, mouse_y;
+static uint32_t mouse_buttons;
+static int mouse_min_x, mouse_max_x, mouse_min_y, mouse_max_y;
 
 static void die(const char *what) {
   fprintf(stderr, "wex: %s: %s\n", what, strerror(errno));
@@ -316,6 +322,96 @@ static void poll_keys(void) {
   prev_buttons = held_buttons;
 }
 
+// Map one raw absolute coordinate into 0..size-1 using the device's reported
+// range. Calibration is where wsmouse exposes that range; without it we assume
+// the device already speaks logical screen coordinates.
+static int scale_coord(int v, int lo, int hi, int size) {
+  if (v <= lo)
+    return 0;
+  if (v >= hi)
+    return size - 1;
+  return (int)(((int64_t)(v - lo) * (size - 1)) / (hi - lo));
+}
+
+static void open_mouse(void) {
+  static const char *paths[] = {
+      "/dev/wsmouse0",
+      "/dev/wsmouse1",
+      "/dev/wsmouse",
+  };
+  for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+    mouse_fd = open(paths[i], O_RDONLY | O_NONBLOCK);
+    if (mouse_fd >= 0) {
+      break;
+    }
+  }
+  if (mouse_fd < 0) {
+    return; // no mouse is not an error
+  }
+
+  int version = WSMOUSE_EVENT_VERSION;
+  (void)ioctl(mouse_fd, WSMOUSEIO_SETVERSION, &version);
+
+  mouse_min_x = 0;
+  mouse_max_x = WEX_W - 1;
+  mouse_min_y = 0;
+  mouse_max_y = WEX_H - 1;
+
+  struct wsmouse_calibcoords calib;
+  memset(&calib, 0, sizeof(calib));
+  if (ioctl(mouse_fd, WSMOUSEIO_GCALIBCOORDS, &calib) == 0) {
+    if (calib.maxx > calib.minx) {
+      mouse_min_x = calib.minx;
+      mouse_max_x = calib.maxx;
+    }
+    if (calib.maxy > calib.miny) {
+      mouse_min_y = calib.miny;
+      mouse_max_y = calib.maxy;
+    }
+  }
+}
+
+static void poll_mouse(void) {
+  if (mouse_fd < 0) {
+    return;
+  }
+  struct wscons_event event;
+  while (read(mouse_fd, &event, sizeof(event)) == (ssize_t)sizeof(event)) {
+    int value = (int)event.value;
+    switch (event.type) {
+    case WSCONS_EVENT_MOUSE_DELTA_X:
+      mouse_x += value;
+      break;
+    case WSCONS_EVENT_MOUSE_DELTA_Y:
+      mouse_y += value;
+      break;
+    case WSCONS_EVENT_MOUSE_ABSOLUTE_X:
+      mouse_x = scale_coord(value, mouse_min_x, mouse_max_x, WEX_W);
+      break;
+    case WSCONS_EVENT_MOUSE_ABSOLUTE_Y:
+      mouse_y = scale_coord(value, mouse_min_y, mouse_max_y, WEX_H);
+      break;
+    case WSCONS_EVENT_MOUSE_DOWN:
+      mouse_buttons |= 1u << (value & 31);
+      break;
+    case WSCONS_EVENT_MOUSE_UP:
+      mouse_buttons &= ~(1u << (value & 31));
+      break;
+    case WSCONS_EVENT_ALL_KEYS_UP:
+      mouse_buttons = 0;
+      break;
+    }
+  }
+  if (mouse_x < 0)
+    mouse_x = 0;
+  if (mouse_x >= WEX_W)
+    mouse_x = WEX_W - 1;
+  if (mouse_y < 0)
+    mouse_y = 0;
+  if (mouse_y >= WEX_H)
+    mouse_y = WEX_H - 1;
+}
+
 static void put_pixel(uint8_t *dst, uint8_t index) {
   const uint8_t *rgb = palette[index & 15];
   uint32_t r = (uint32_t)rgb[0] >> (8 - red_size);
@@ -478,6 +574,117 @@ m3ApiRawFunction(host_line) {
   m3ApiSuccess();
 }
 
+// Integer scanline triangle fill: per row, track the truncated leftmost and
+// rightmost edge crossing and draw one span. Independent of vertex order or
+// winding. Only visible rows are tracked; fb_hline clips the columns.
+static int32_t tri_l[WEX_H];
+static int32_t tri_r[WEX_H];
+
+// Reject absurd coordinates so a malformed cart cannot overflow the fill math.
+#define WEX_COORD_MAX (WEX_W * 16)
+
+static bool coord_ok(int32_t v) {
+  return v >= -WEX_COORD_MAX && v <= WEX_COORD_MAX;
+}
+
+static void tri_add_edge(int32_t ax, int32_t ay, int32_t bx, int32_t by,
+                         int32_t ymin, int32_t ymax, int32_t *l, int32_t *r) {
+  if (ay == by) {
+    return; // horizontal edge: its endpoints are covered by the others
+  }
+  double slope = (double)(bx - ax) / (double)(by - ay);
+  int32_t ys = ay < by ? ay : by;
+  int32_t ye = ay < by ? by : ay;
+  if (ys < ymin)
+    ys = ymin;
+  if (ye > ymax)
+    ye = ymax;
+  for (int32_t y = ys; y <= ye; y++) {
+    int32_t xi = (int32_t)((double)ax + (double)(y - ay) * slope);
+    int32_t i = y - ymin;
+    if (xi < l[i])
+      l[i] = xi;
+    if (xi > r[i])
+      r[i] = xi;
+  }
+}
+
+m3ApiRawFunction(host_tri) {
+  m3ApiGetArg(int32_t, x1) m3ApiGetArg(int32_t, y1) m3ApiGetArg(int32_t, x2)
+      m3ApiGetArg(int32_t, y2) m3ApiGetArg(int32_t, x3) m3ApiGetArg(int32_t, y3)
+          m3ApiGetArg(int32_t, color) if (!coord_ok(x1) || !coord_ok(y1) ||
+                                          !coord_ok(x2) || !coord_ok(y2) ||
+                                          !coord_ok(x3) || !coord_ok(y3))
+              m3ApiSuccess();
+  int32_t ymin = y1 < y2 ? (y1 < y3 ? y1 : y3) : (y2 < y3 ? y2 : y3);
+  int32_t ymax = y1 > y2 ? (y1 > y3 ? y1 : y3) : (y2 > y3 ? y2 : y3);
+  if (ymax < 0 || ymin >= WEX_H) {
+    m3ApiSuccess(); // entirely off-screen
+  }
+  if (ymin < 0)
+    ymin = 0;
+  if (ymax >= WEX_H)
+    ymax = WEX_H - 1;
+  int n = ymax - ymin + 1;
+
+  const int32_t inf = 1 << 30;
+  for (int i = 0; i < n; i++) {
+    tri_l[i] = inf;
+    tri_r[i] = -inf;
+  }
+  tri_add_edge(x1, y1, x2, y2, ymin, ymax, tri_l, tri_r);
+  tri_add_edge(x2, y2, x3, y3, ymin, ymax, tri_l, tri_r);
+  tri_add_edge(x3, y3, x1, y1, ymin, ymax, tri_l, tri_r);
+
+  uint8_t c = (uint8_t)color;
+  for (int i = 0; i < n; i++) {
+    if (tri_l[i] <= tri_r[i])
+      fb_hline(ymin + i, tri_l[i], tri_r[i], c);
+  }
+  m3ApiSuccess();
+}
+
+// Stamp the on-screen part of a w x h palette-index bitmap (row stride w) at
+// (x, y). Pixels equal to key are skipped.
+static void blit_rows(const uint8_t *data, int32_t x, int32_t y, int32_t w,
+                      int32_t h, int32_t key) {
+  int64_t col0 = x < 0 ? -(int64_t)x : 0;
+  int64_t col1 = (int64_t)x + w > WEX_W ? (int64_t)WEX_W - x : w;
+  int64_t row0 = y < 0 ? -(int64_t)y : 0;
+  int64_t row1 = (int64_t)y + h > WEX_H ? (int64_t)WEX_H - y : h;
+  if (col0 >= col1 || row0 >= row1) {
+    return;
+  }
+  for (int64_t row = row0; row < row1; row++) {
+    const uint8_t *src = data + (size_t)row * (size_t)w;
+    uint8_t *dst = screen + (size_t)(y + row) * WEX_W;
+    for (int64_t col = col0; col < col1; col++) {
+      uint8_t v = src[col];
+      if ((uint32_t)v != (uint32_t)key)
+        dst[x + col] = v & 15;
+    }
+  }
+}
+
+m3ApiRawFunction(host_blit) {
+  m3ApiGetArgMem(const uint8_t *, data) m3ApiGetArg(int32_t, x)
+      m3ApiGetArg(int32_t, y) m3ApiGetArg(int32_t, w) m3ApiGetArg(int32_t, h)
+          m3ApiGetArg(int32_t, key) if (w <= 0 || h <= 0) m3ApiSuccess();
+  // The whole bitmap must be in guest memory, even if only part is visible.
+  m3ApiCheckMem(data, (uint64_t)w * (uint64_t)h);
+  blit_rows(data, x, y, w, h, key);
+  m3ApiSuccess();
+}
+
+m3ApiRawFunction(host_pal) {
+  m3ApiGetArg(int32_t, index) m3ApiGetArg(int32_t, rgb) uint8_t *entry =
+      palette[index & 15];
+  entry[0] = (uint8_t)((rgb >> 16) & 0xFF);
+  entry[1] = (uint8_t)((rgb >> 8) & 0xFF);
+  entry[2] = (uint8_t)(rgb & 0xFF);
+  m3ApiSuccess();
+}
+
 m3ApiRawFunction(host_text) {
   m3ApiGetArgMem(const char *, s) m3ApiGetArg(int32_t, x)
       m3ApiGetArg(int32_t, y) m3ApiGetArg(int32_t, color)
@@ -527,6 +734,16 @@ m3ApiRawFunction(host_btnp) {
   m3ApiReturn(down);
 }
 
+m3ApiRawFunction(host_mx) { m3ApiReturnType(int32_t) m3ApiReturn(mouse_x); }
+
+m3ApiRawFunction(host_my) { m3ApiReturnType(int32_t) m3ApiReturn(mouse_y); }
+
+m3ApiRawFunction(host_mbtn) {
+  m3ApiReturnType(int32_t) m3ApiGetArg(int32_t, button) int held =
+      button >= 0 && button < 32 ? (mouse_buttons >> button) & 1 : 0;
+  m3ApiReturn(held);
+}
+
 static M3Result link_host(IM3Module module) {
   M3Result result;
 #define LINK(name, sig, fn)                                                    \
@@ -542,9 +759,15 @@ static M3Result link_host(IM3Module module) {
   LINK("rect", "v(iiiii)", &host_rect);
   LINK("circ", "v(iiii)", &host_circ);
   LINK("line", "v(iiiii)", &host_line);
+  LINK("tri", "v(iiiiiii)", &host_tri);
+  LINK("blit", "v(*iiiii)", &host_blit);
+  LINK("pal", "v(ii)", &host_pal);
   LINK("text", "v(*iii)", &host_text);
   LINK("btn", "i(i)", &host_btn);
   LINK("btnp", "i(i)", &host_btnp);
+  LINK("mx", "i()", &host_mx);
+  LINK("my", "i()", &host_my);
+  LINK("mbtn", "i(i)", &host_mbtn);
   return m3Err_none;
 #undef LINK
 }
@@ -583,6 +806,10 @@ static void close_devices(void) {
   if (kbd_fd >= 0) {
     close(kbd_fd);
     kbd_fd = -1;
+  }
+  if (mouse_fd >= 0) {
+    close(mouse_fd);
+    mouse_fd = -1;
   }
 }
 
@@ -659,6 +886,7 @@ int main(int argc, const char *argv[]) {
 
   // Only enter graphics mode once the cartridge is ready.
   open_keyboard();
+  open_mouse();
   open_framebuffer();
 
   signal(SIGINT, on_signal);
@@ -668,6 +896,7 @@ int main(int argc, const char *argv[]) {
 
   while (!quit_requested) {
     poll_keys();
+    poll_mouse();
 
     if (quit_requested) {
       break;
