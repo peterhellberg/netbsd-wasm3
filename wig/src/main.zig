@@ -247,7 +247,7 @@ const FuncDecl = struct {
     params: []Param,
     ret: Type,
     body: ?Block,
-    export: bool,
+    exported: bool,
     extern_: bool,
 };
 
@@ -279,6 +279,8 @@ fn isTypeName(text: []const u8) bool {
     return std.mem.eql(u8, text, "i32") or std.mem.eql(u8, text, "u32") or
         std.mem.eql(u8, text, "bool") or std.mem.eql(u8, text, "void");
 }
+
+const Error = error{ Compile, OutOfMemory };
 
 const Parser = struct {
     ctx: *Ctx,
@@ -399,11 +401,11 @@ const Parser = struct {
 
         if (extern_) {
             _ = try self.expect(";");
-            return .{ .name = name, .params = try params.toOwnedSlice(self.ctx.alloc), .ret = ret, .body = null, .export = export_, .extern_ = true };
+            return .{ .name = name, .params = try params.toOwnedSlice(self.ctx.alloc), .ret = ret, .body = null, .exported = export_, .extern_ = true };
         }
 
         const body = try self.parseBlock();
-        return .{ .name = name, .params = try params.toOwnedSlice(self.ctx.alloc), .ret = ret, .body = body, .export = export_, .extern_ = false };
+        return .{ .name = name, .params = try params.toOwnedSlice(self.ctx.alloc), .ret = ret, .body = body, .exported = export_, .extern_ = false };
     }
 
     fn parseBlock(self: *Parser) !Block {
@@ -417,7 +419,7 @@ const Parser = struct {
         return stmts.toOwnedSlice(self.ctx.alloc);
     }
 
-    fn parseStmt(self: *Parser) !*Stmt {
+    fn parseStmt(self: *Parser) Error!*Stmt {
         if (self.accept("var")) {
             const name = try self.expectIdent();
             if (self.accept(":")) _ = try self.parseType();
@@ -467,7 +469,7 @@ const Parser = struct {
         if (self.peek(0).kind == .ident and !isReserved(self.peek(0).text)) {
             const op_text = self.peek(1).text;
             if (assignOp(op_text)) |op| {
-                const target = self.expectIdent();
+                const target = try self.expectIdent();
                 self.i += 1;
                 const value = try self.parseExpr();
                 _ = try self.expect(";");
@@ -480,7 +482,7 @@ const Parser = struct {
         return self.mkStmt(.{ .expr = expr });
     }
 
-    fn parseExpr(self: *Parser) !*Expr {
+    fn parseExpr(self: *Parser) Error!*Expr {
         return self.parseOr();
     }
 
@@ -570,7 +572,7 @@ const Parser = struct {
             return self.mkExpr(.{ .int = 0 });
         }
         if (tok.kind == .ident and !isReserved(tok.text)) {
-            const name = self.expectIdent();
+            const name = try self.expectIdent();
             if (self.accept("(")) {
                 var args: std.ArrayList(*Expr) = .empty;
                 if (!self.at(")")) {
@@ -915,16 +917,16 @@ const Compiler = struct {
         if (scoped) self.popScope();
     }
 
-    fn emitStmt(self: *Compiler, stmt: *Stmt) !void {
+    fn emitStmt(self: *Compiler, stmt: *Stmt) Error!void {
         switch (stmt.*) {
             .var_decl => |v| {
                 const wat = try std.fmt.allocPrint(self.ctx.alloc, "$loc{d}", .{self.local_counter});
                 self.local_counter += 1;
                 try self.locals.append(self.ctx.alloc, wat);
                 try self.declare(v.name, .{ .kind = .local, .wat = wat, .typ = .i32 });
-                if (v.init) |init| {
-                    if (try self.exprType(init) == .void) return self.fail("cannot assign void to '{s}'", .{v.name});
-                    try self.emitExpr(init);
+                if (v.init) |initializer| {
+                    if (try self.exprType(initializer) == .void) return self.fail("cannot assign void to '{s}'", .{v.name});
+                    try self.emitExpr(initializer);
                 } else {
                     try self.line("i32.const 0", .{});
                 }
@@ -1024,7 +1026,7 @@ const Compiler = struct {
 
         var text: std.ArrayList(u8) = .empty;
         try appendFmt(&text, self.ctx.alloc, "  (func $fn_{s}", .{decl.name});
-        if (decl.export) try appendFmt(&text, self.ctx.alloc, " (export \"{s}\")", .{decl.name});
+        if (decl.exported) try appendFmt(&text, self.ctx.alloc, " (export \"{s}\")", .{decl.name});
         for (decl.params, 0..) |_, idx| try appendFmt(&text, self.ctx.alloc, " (param $p{d} i32)", .{idx});
         if (decl.ret != .void) try text.appendSlice(self.ctx.alloc, " (result i32)");
         for (self.locals.items) |wat| try appendFmt(&text, self.ctx.alloc, " (local {s} i32)", .{wat});
@@ -1071,7 +1073,7 @@ const Compiler = struct {
             switch (item.*) {
                 .global => |g| {
                     if (self.globals.contains(g.name) or self.consts.contains(g.name)) return self.fail("global '{s}' is already declared", .{g.name});
-                    const value: i64 = if (g.init) |init| try self.constEval(init) else 0;
+                    const value: i64 = if (g.init) |initializer| try self.constEval(initializer) else 0;
                     const wat = try std.fmt.allocPrint(self.ctx.alloc, "$gl_{s}", .{g.name});
                     try self.globals.put(g.name, .{ .kind = .global, .wat = wat, .typ = .i32 });
                     try self.global_lines.append(self.ctx.alloc, try std.fmt.allocPrint(self.ctx.alloc, "(global {s} (mut i32) (i32.const {d}))", .{ wat, value }));

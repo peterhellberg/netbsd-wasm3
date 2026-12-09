@@ -44,10 +44,13 @@ Build it with `wex/build.sh` (links against the prebuilt `wex/m3/lib/libm3.a`). 
 ## Wig
 
 `wig` is a deliberately small, Zig-like language for wex carts. It compiles `.wig`
-source to WAT and calls `wat2wasm` (from wabt) to produce the final `.wasm`:
+source to WAT and calls `wat2wasm` (from wabt) to produce the final `.wasm`.
+The compiler itself is written in Zig:
 
 ```sh
-./wig/wig wig/examples/bounce.wig -o wig/examples/bounce.wasm
+cd wig
+zig build
+./zig-out/bin/wig examples/bounce.wig -o examples/bounce.wasm
 ```
 
 Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
@@ -65,7 +68,7 @@ for a pure-Wig smoke test.
 ## Requirements
 
 - Zig (built with 0.17.1) with `powerpc-netbsd` target support
-- Python 3 and wabt's `wat2wasm` for the Wig compiler
+- wabt's `wat2wasm` for the Wig compiler
 - A wasm3 checkout at `../../GitHub/peterhellberg/wasm3` (see `build.sh`)
 - NetBSD 11.1 on the Wii to run the binaries
 
