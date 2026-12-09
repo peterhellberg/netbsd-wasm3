@@ -219,6 +219,7 @@ augroup wig
   autocmd!
   autocmd BufRead,BufNewFile *.wig setfiletype wig
   autocmd FileType wig call WigSetup()
+  autocmd Syntax wig call WigSyntax()
 augroup END
 
 " Also apply to the current buffer when this file is sourced after opening it.
