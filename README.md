@@ -10,6 +10,7 @@ A small toolkit for running WebAssembly on a Nintendo Wii running NetBSD, cross-
 ├── build.sh            Cross-builds wasm3 via Zig, applying the NetBSD WASI patch
 ├── netbsd-wasi.patch   Keeps a fresh wasm3 checkout buildable on NetBSD
 ├── examples/           Zig sources + prebuilt .wasm modules (fib, hello, sum)
+├── wig/                Wig compiler and examples
 └── wex/                wex: a tiny fantasy console running on the Wii
 ```
 
@@ -40,9 +41,31 @@ Run a module on the Wii:
 
 Build it with `wex/build.sh` (links against the prebuilt `wex/m3/lib/libm3.a`). Write your own carts in Zig — `cart.zig` is the starter template.
 
+## Wig
+
+`wig` is a deliberately small, Zig-like language for wex carts. It compiles `.wig`
+source to WAT and calls `wat2wasm` (from wabt) to produce the final `.wasm`:
+
+```sh
+./wig/wig wig/examples/bounce.wig -o wig/examples/bounce.wasm
+```
+
+Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
+`break`/`continue`, arithmetic, comparisons and string literals. The wex host
+API is built in (`cls`, `pset`, `rect`, `circ`, `line`, `tri`, `blit`, `pal`,
+`text`, `btn`, `btnp`, `mx`, `my`, `mbtn`), along with `WIDTH`, `HEIGHT` and the
+button constants `LEFT` through `X`.
+
+There are no structs, arrays, pointers or user-defined types: every value is an
+i32 (or `void` for a function result).
+
+See `wig/examples/bounce.wig` for a wex cart and `wig/examples/wig-test.wig`
+for a pure-Wig smoke test.
+
 ## Requirements
 
 - Zig (built with 0.17.1) with `powerpc-netbsd` target support
+- Python 3 and wabt's `wat2wasm` for the Wig compiler
 - A wasm3 checkout at `../../GitHub/peterhellberg/wasm3` (see `build.sh`)
 - NetBSD 11.1 on the Wii to run the binaries
 
