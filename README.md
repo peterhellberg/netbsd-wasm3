@@ -70,7 +70,8 @@ There are no structs, arrays, pointers or user-defined types: every value is an
 i32 (or `void` for a function result).
 
 See `wig/examples/bounce.wig` for a wex cart and `wig/examples/wig-test.wig`
-for a pure-Wig smoke test.
+for a pure-Wig smoke test. The full language specification is in
+`wig/docs/WIG.md`.
 
 ## Requirements
 
