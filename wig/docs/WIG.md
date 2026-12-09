@@ -371,7 +371,8 @@ wex.Z = 4          wex.X = 5
 ```
 
 A string literal can be passed wherever the host expects a pointer, including
-`wex.text` and `wex.blit`.
+`wex.text` and `wex.blit`. See `wig/examples/tour.wig` for a cart that uses every
+wex function and constant.
 
 ## 9. Memory and strings
 
@@ -538,6 +539,13 @@ Print the built-in wex API:
 
 ```sh
 ./zig-out/bin/wig builtins
+```
+
+Create a starter cart:
+
+```sh
+./zig-out/bin/wig init mygame
+# writes mygame.wig
 ```
 
 Vim/Neovim syntax highlighting and completion for `wex.*` are provided by

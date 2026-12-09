@@ -72,6 +72,13 @@ List the built-in wex API:
 ./zig-out/bin/wig builtins
 ```
 
+Create a starter cart:
+
+```sh
+./zig-out/bin/wig init mygame
+# writes mygame.wig
+```
+
 For Vim/Neovim syntax highlighting and completion of `wex.*`, source
 `wig/editors/wig.vim`. After `wex.`, press `<Tab>` to open completion;
 `<Tab>`/`<S-Tab>` move through the list and `<CR>` accepts. Press `§` on a
@@ -90,9 +97,9 @@ constants `wex.LEFT` through `wex.X`.
 There are no structs, arrays, pointers or user-defined types: every value is an
 i32 (or `void` for a function result).
 
-See `wig/examples/bounce.wig` for a wex cart and `wig/examples/wig-test.wig`
-for a pure-Wig smoke test. The full language specification is in
-`wig/docs/WIG.md`.
+See `wig/examples/bounce.wig` for a wex cart, `wig/examples/tour.wig` for
+one using every wex builtin, and `wig/examples/wig-test.wig` for a pure-Wig
+smoke test. The full language specification is in `wig/docs/WIG.md`.
 
 ## Requirements
 
