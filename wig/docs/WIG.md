@@ -332,7 +332,9 @@ used as an operand, argument, initializer or return value.
 ## 8. Built-in wex API
 
 The wex API is reached through the reserved `wex` namespace. There is no import
-declaration:
+declaration. The current list is also available from `wig builtins`.
+
+For example:
 
 ```wig
 wex.cls(0)
@@ -525,6 +527,20 @@ Print WAT to standard error:
 ```sh
 ./zig-out/bin/wig examples/bounce.wig -o /tmp/bounce.wasm --print-wat
 ```
+
+Check a source file without writing any output:
+
+```sh
+./zig-out/bin/wig check examples/bounce.wig
+```
+
+Print the built-in wex API:
+
+```sh
+./zig-out/bin/wig builtins
+```
+
+Vim/Neovim completion for `wex.*` is provided by `wig/editors/wig.vim`.
 
 Cross-compile the compiler for a Wii running NetBSD:
 

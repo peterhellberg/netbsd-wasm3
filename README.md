@@ -60,6 +60,20 @@ Cross-compile it for a Wii running NetBSD:
 zig build -Dtarget=powerpc-netbsd.11.0 -Dcpu=750 -Doptimize=ReleaseFast
 ```
 
+Check a cart without writing an output file:
+
+```sh
+./zig-out/bin/wig check examples/bounce.wig
+```
+
+List the built-in wex API:
+
+```sh
+./zig-out/bin/wig builtins
+```
+
+For Vim/Neovim completion of `wex.*`, source `wig/editors/wig.vim`.
+
 Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
 `break`/`continue`, arithmetic, comparisons and string literals. The wex host
 API is available through the reserved `wex` namespace (`wex.cls`, `wex.pset`,
