@@ -72,7 +72,10 @@ List the built-in wex API:
 ./zig-out/bin/wig builtins
 ```
 
-For Vim/Neovim completion of `wex.*`, source `wig/editors/wig.vim`.
+For Vim/Neovim syntax highlighting and completion of `wex.*`, source
+`wig/editors/wig.vim`. After `wex.`, press `<Tab>` to open completion;
+`<Tab>`/`<S-Tab>` move through the list and `<CR>` accepts. Press `§` on a
+function name to show its signature.
 
 The `wig/Makefile` wraps the common tasks: `make`, `make install`
 (to `$(HOME)/.local/bin/wig` by default), `make wii`, `make test` and

@@ -540,7 +540,10 @@ Print the built-in wex API:
 ./zig-out/bin/wig builtins
 ```
 
-Vim/Neovim completion for `wex.*` is provided by `wig/editors/wig.vim`.
+Vim/Neovim syntax highlighting and completion for `wex.*` are provided by
+`wig/editors/wig.vim`. After `wex.`, `<Tab>` opens completion, `<Tab>`/`<S-Tab>`
+move through the list and `<CR>` accepts. The file also maps `§` to show the
+signature under the cursor.
 
 Cross-compile the compiler for a Wii running NetBSD:
 
