@@ -1,6 +1,6 @@
 # Wii WASM
 
-**wasm3 + wex + Wig on NetBSD/powerpc**
+**wasm3 + wex + wig on NetBSD/powerpc**
 
 A small toolkit for running WebAssembly on a Nintendo Wii running NetBSD,
 cross-compiled from a host machine with [Zig](https://ziglang.org).
@@ -62,7 +62,7 @@ Build it with:
 > `wex/cart.zig` is the starter cart template. Carts can also be written in
 > [Wig](#wig).
 
-## Wig
+## wig
 
 `wig` is a deliberately small, Zig-like language for wex carts. It compiles
 `.wig` directly to WebAssembly and can also emit the intermediate WAT.
