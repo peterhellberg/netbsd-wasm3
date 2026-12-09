@@ -667,6 +667,16 @@ fn builtinConst(name: []const u8) ?i64 {
 
 const Data = struct { offset: u32, bytes: []const u8 };
 
+const GlobalDef = struct { name: []const u8, value: i64 };
+
+const FuncCode = struct {
+    decl: FuncDecl,
+    locals: []const []const u8,
+    instructions: []const []const u8,
+};
+
+const Compiled = struct { wat: []const u8, wasm: []const u8 };
+
 const LoopLabels = struct { brk: []const u8, cont: []const u8 };
 
 const Compiler = struct {
@@ -680,8 +690,9 @@ const Compiler = struct {
     strings: std.StringHashMap(u32),
     data: std.ArrayList(Data) = .empty,
     next_data: u32 = 0,
-    global_lines: std.ArrayList([]const u8) = .empty,
+    global_defs: std.ArrayList(GlobalDef) = .empty,
     func_blocks: std.ArrayList([]const u8) = .empty,
+    func_codes: std.ArrayList(FuncCode) = .empty,
     scopes: std.ArrayList(std.StringHashMap(Symbol)) = .empty,
     locals: std.ArrayList([]const u8) = .empty,
     local_counter: u32 = 0,
@@ -1038,6 +1049,11 @@ const Compiler = struct {
         }
         try text.appendSlice(self.ctx.alloc, "  )\n");
         try self.func_blocks.append(self.ctx.alloc, try text.toOwnedSlice(self.ctx.alloc));
+        try self.func_codes.append(self.ctx.alloc, .{
+            .decl = decl,
+            .locals = try self.ctx.alloc.dupe([]const u8, self.locals.items),
+            .instructions = try self.ctx.alloc.dupe([]const u8, self.out.items),
+        });
     }
 
     fn compile(self: *Compiler, program: Program) ![]const u8 {
@@ -1076,7 +1092,7 @@ const Compiler = struct {
                     const value: i64 = if (g.init) |initializer| try self.constEval(initializer) else 0;
                     const wat = try std.fmt.allocPrint(self.ctx.alloc, "$gl_{s}", .{g.name});
                     try self.globals.put(g.name, .{ .kind = .global, .wat = wat, .typ = .i32 });
-                    try self.global_lines.append(self.ctx.alloc, try std.fmt.allocPrint(self.ctx.alloc, "(global {s} (mut i32) (i32.const {d}))", .{ wat, value }));
+                    try self.global_defs.append(self.ctx.alloc, .{ .name = g.name, .value = value });
                 },
                 else => {},
             }
@@ -1116,7 +1132,7 @@ const Compiler = struct {
 
         if (self.data.items.len > 0) try module.appendSlice(self.ctx.alloc, "  (memory 1)\n");
 
-        for (self.global_lines.items) |g| try appendFmt(&module, self.ctx.alloc, "  {s}\n", .{g});
+        for (self.global_defs.items) |g| try appendFmt(&module, self.ctx.alloc, "  (global $gl_{s} (mut i32) (i32.const {d}))\n", .{ g.name, g.value });
 
         for (self.data.items) |d| {
             try appendFmt(&module, self.ctx.alloc, "  (data (i32.const {d}) ", .{d.offset});
@@ -1127,6 +1143,294 @@ const Compiler = struct {
         for (self.func_blocks.items) |block| try module.appendSlice(self.ctx.alloc, block);
         try module.appendSlice(self.ctx.alloc, ")\n");
         return module.toOwnedSlice(self.ctx.alloc);
+    }
+
+    fn encodeInstr(
+        self: *Compiler,
+        out: *std.ArrayList(u8),
+        line_text: []const u8,
+        labels: *std.ArrayList(?[]const u8),
+        locals: *std.StringHashMap(u32),
+        funcs: *std.StringHashMap(u32),
+        globals: *std.StringHashMap(u32),
+    ) !void {
+        const alloc = self.ctx.alloc;
+        var it = std.mem.tokenizeScalar(u8, line_text, ' ');
+        const op = it.next() orelse return;
+
+        if (std.mem.eql(u8, op, "i32.const")) {
+            const arg = it.next() orelse return self.fail("missing i32.const value", .{});
+            const value = std.fmt.parseInt(i64, arg, 0) catch return self.fail("bad integer '{s}'", .{arg});
+            const value32 = std.math.cast(i32, value) orelse return self.fail("integer '{s}' does not fit in i32", .{arg});
+            try out.append(alloc, 0x41);
+            try appendI32Leb(out, alloc, value32);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "local.get") or std.mem.eql(u8, op, "local.set")) {
+            const name = it.next() orelse return self.fail("missing local name", .{});
+            const idx = locals.get(name) orelse return self.fail("unknown local '{s}'", .{name});
+            try out.append(alloc, if (std.mem.eql(u8, op, "local.get")) 0x20 else 0x21);
+            try appendU32Leb(out, alloc, idx);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "global.get") or std.mem.eql(u8, op, "global.set")) {
+            const name = it.next() orelse return self.fail("missing global name", .{});
+            const idx = globals.get(name) orelse return self.fail("unknown global '{s}'", .{name});
+            try out.append(alloc, if (std.mem.eql(u8, op, "global.get")) 0x23 else 0x24);
+            try appendU32Leb(out, alloc, idx);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "call")) {
+            const name = it.next() orelse return self.fail("missing function name", .{});
+            const idx = funcs.get(name) orelse return self.fail("unknown function '{s}'", .{name});
+            try out.append(alloc, 0x10);
+            try appendU32Leb(out, alloc, idx);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "block") or std.mem.eql(u8, op, "loop")) {
+            const name = it.next() orelse return self.fail("missing label name", .{});
+            try out.append(alloc, if (std.mem.eql(u8, op, "block")) 0x02 else 0x03);
+            try out.append(alloc, 0x40);
+            try labels.append(alloc, name);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "if")) {
+            var block_type: u8 = 0x40;
+            if (it.next()) |tok| {
+                if (std.mem.startsWith(u8, tok, "(result")) block_type = 0x7F;
+            }
+            try out.append(alloc, 0x04);
+            try out.append(alloc, block_type);
+            try labels.append(alloc, null);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "else")) {
+            try out.append(alloc, 0x05);
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "end")) {
+            try out.append(alloc, 0x0B);
+            _ = labels.pop();
+            return;
+        }
+
+        if (std.mem.eql(u8, op, "br") or std.mem.eql(u8, op, "br_if")) {
+            const name = it.next() orelse return self.fail("missing branch label", .{});
+            const depth = labelDepth(labels.items, name) orelse return self.fail("unknown label '{s}'", .{name});
+            try out.append(alloc, if (std.mem.eql(u8, op, "br")) 0x0C else 0x0D);
+            try appendU32Leb(out, alloc, depth);
+            return;
+        }
+
+        if (simpleOp(op)) |code| {
+            try out.append(alloc, code);
+            return;
+        }
+
+        return self.fail("cannot encode WAT instruction '{s}'", .{op});
+    }
+
+    fn encodeWasm(self: *Compiler, program: Program) ![]const u8 {
+        const alloc = self.ctx.alloc;
+
+        const ImportFunc = struct {
+            name: []const u8,
+            params: u32,
+            ret: Type,
+            wat: []const u8,
+        };
+
+        var imports: std.ArrayList(ImportFunc) = .empty;
+        for (builtins) |b| {
+            if (!self.used_imports.contains(b.name)) continue;
+            try imports.append(alloc, .{
+                .name = b.name,
+                .params = @intCast(b.params.len),
+                .ret = b.ret,
+                .wat = try std.fmt.allocPrint(alloc, "$imp_{s}", .{b.name}),
+            });
+        }
+        for (program) |*item| {
+            switch (item.*) {
+                .func => |f| {
+                    if (!f.extern_ or !self.used_externs.contains(f.name)) continue;
+                    try imports.append(alloc, .{
+                        .name = f.name,
+                        .params = @intCast(f.params.len),
+                        .ret = f.ret,
+                        .wat = try std.fmt.allocPrint(alloc, "$ext_{s}", .{f.name}),
+                    });
+                },
+                else => {},
+            }
+        }
+
+        const defined = self.func_codes.items;
+
+        var func_index = std.StringHashMap(u32).init(alloc);
+        for (imports.items, 0..) |imp, idx| try func_index.put(imp.wat, @intCast(idx));
+        for (defined, 0..) |fc, idx| {
+            const wat = try std.fmt.allocPrint(alloc, "$fn_{s}", .{fc.decl.name});
+            try func_index.put(wat, @intCast(imports.items.len + idx));
+        }
+
+        var global_index = std.StringHashMap(u32).init(alloc);
+        for (self.global_defs.items, 0..) |g, idx| {
+            const wat = try std.fmt.allocPrint(alloc, "$gl_{s}", .{g.name});
+            try global_index.put(wat, @intCast(idx));
+        }
+
+        const Sig = struct { params: u32, ret: Type };
+        var sigs: std.ArrayList(Sig) = .empty;
+        for (imports.items) |imp| try sigs.append(alloc, .{ .params = imp.params, .ret = imp.ret });
+        for (defined) |fc| try sigs.append(alloc, .{ .params = @intCast(fc.decl.params.len), .ret = fc.decl.ret });
+
+        var module: std.ArrayList(u8) = .empty;
+        try module.appendSlice(alloc, "\x00asm\x01\x00\x00\x00");
+
+        // Type section.
+        if (sigs.items.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(sigs.items.len));
+            for (sigs.items) |sig| {
+                try payload.append(alloc, 0x60);
+                try appendU32Leb(&payload, alloc, sig.params);
+                var i: u32 = 0;
+                while (i < sig.params) : (i += 1) try payload.append(alloc, 0x7F);
+                if (sig.ret == .void) {
+                    try appendU32Leb(&payload, alloc, 0);
+                } else {
+                    try appendU32Leb(&payload, alloc, 1);
+                    try payload.append(alloc, 0x7F);
+                }
+            }
+            try appendSection(&module, alloc, 1, payload.items);
+        }
+
+        // Import section.
+        if (imports.items.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(imports.items.len));
+            for (imports.items, 0..) |imp, idx| {
+                try appendName(&payload, alloc, "env");
+                try appendName(&payload, alloc, imp.name);
+                try payload.append(alloc, 0x00); // function
+                try appendU32Leb(&payload, alloc, @intCast(idx));
+            }
+            try appendSection(&module, alloc, 2, payload.items);
+        }
+
+        // Function section.
+        if (defined.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(defined.len));
+            for (defined, 0..) |_, idx| {
+                try appendU32Leb(&payload, alloc, @intCast(imports.items.len + idx));
+            }
+            try appendSection(&module, alloc, 3, payload.items);
+        }
+
+        // Memory section.
+        if (self.data.items.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, 1);
+            try payload.append(alloc, 0x00); // min only
+            try appendU32Leb(&payload, alloc, 1);
+            try appendSection(&module, alloc, 5, payload.items);
+        }
+
+        // Global section.
+        if (self.global_defs.items.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(self.global_defs.items.len));
+            for (self.global_defs.items) |g| {
+                try payload.append(alloc, 0x7F); // i32
+                try payload.append(alloc, 0x01); // mutable
+                try payload.append(alloc, 0x41); // i32.const
+                const value32 = std.math.cast(i32, g.value) orelse return self.fail("global '{s}' does not fit in i32", .{g.name});
+                try appendI32Leb(&payload, alloc, value32);
+                try payload.append(alloc, 0x0B);
+            }
+            try appendSection(&module, alloc, 6, payload.items);
+        }
+
+        // Export section.
+        var export_count: u32 = 0;
+        for (defined) |fc| {
+            if (fc.decl.exported) export_count += 1;
+        }
+        if (export_count > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, export_count);
+            for (defined, 0..) |fc, idx| {
+                if (!fc.decl.exported) continue;
+                try appendName(&payload, alloc, fc.decl.name);
+                try payload.append(alloc, 0x00); // function
+                try appendU32Leb(&payload, alloc, @intCast(imports.items.len + idx));
+            }
+            try appendSection(&module, alloc, 7, payload.items);
+        }
+
+        // Code section.
+        if (defined.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(defined.len));
+            for (defined) |fc| {
+                var body: std.ArrayList(u8) = .empty;
+
+                if (fc.locals.len > 0) {
+                    try appendU32Leb(&body, alloc, 1); // one local group
+                    try appendU32Leb(&body, alloc, @intCast(fc.locals.len));
+                    try body.append(alloc, 0x7F);
+                } else {
+                    try appendU32Leb(&body, alloc, 0);
+                }
+
+                var locals = std.StringHashMap(u32).init(alloc);
+                for (fc.decl.params, 0..) |_, idx| {
+                    const wat = try std.fmt.allocPrint(alloc, "$p{d}", .{idx});
+                    try locals.put(wat, @intCast(idx));
+                }
+                for (fc.locals, 0..) |wat, idx| {
+                    try locals.put(wat, @intCast(fc.decl.params.len + idx));
+                }
+
+                var labels: std.ArrayList(?[]const u8) = .empty;
+                for (fc.instructions) |instruction| {
+                    try self.encodeInstr(&body, instruction, &labels, &locals, &func_index, &global_index);
+                }
+                try body.append(alloc, 0x0B); // end
+
+                try appendU32Leb(&payload, alloc, @intCast(body.items.len));
+                try payload.appendSlice(alloc, body.items);
+            }
+            try appendSection(&module, alloc, 10, payload.items);
+        }
+
+        // Data section.
+        if (self.data.items.len > 0) {
+            var payload: std.ArrayList(u8) = .empty;
+            try appendU32Leb(&payload, alloc, @intCast(self.data.items.len));
+            for (self.data.items) |d| {
+                try payload.append(alloc, 0x00); // active, memory 0
+                try payload.append(alloc, 0x41); // i32.const
+                try appendI32Leb(&payload, alloc, @intCast(d.offset));
+                try payload.append(alloc, 0x0B);
+                try appendU32Leb(&payload, alloc, @intCast(d.bytes.len + 1));
+                try payload.appendSlice(alloc, d.bytes);
+                try payload.append(alloc, 0);
+            }
+            try appendSection(&module, alloc, 11, payload.items);
+        }
+
+        return module.toOwnedSlice(alloc);
     }
 };
 
@@ -1145,6 +1449,79 @@ fn binOpWat(op: BinOp) []const u8 {
         .ge => "i32.ge_s",
         .and_, .or_ => unreachable,
     };
+}
+
+const SimpleOp = struct { name: []const u8, code: u8 };
+
+const simple_ops = [_]SimpleOp{
+    .{ .name = "unreachable", .code = 0x00 },
+    .{ .name = "return", .code = 0x0F },
+    .{ .name = "drop", .code = 0x1A },
+    .{ .name = "i32.eqz", .code = 0x45 },
+    .{ .name = "i32.eq", .code = 0x46 },
+    .{ .name = "i32.ne", .code = 0x47 },
+    .{ .name = "i32.lt_s", .code = 0x48 },
+    .{ .name = "i32.gt_s", .code = 0x4A },
+    .{ .name = "i32.le_s", .code = 0x4C },
+    .{ .name = "i32.ge_s", .code = 0x4E },
+    .{ .name = "i32.add", .code = 0x6A },
+    .{ .name = "i32.sub", .code = 0x6B },
+    .{ .name = "i32.mul", .code = 0x6C },
+    .{ .name = "i32.div_s", .code = 0x6D },
+    .{ .name = "i32.rem_s", .code = 0x6F },
+};
+
+fn simpleOp(name: []const u8) ?u8 {
+    for (simple_ops) |op| {
+        if (std.mem.eql(u8, op.name, name)) return op.code;
+    }
+    return null;
+}
+
+fn labelDepth(labels: []const ?[]const u8, name: []const u8) ?u32 {
+    var depth: u32 = 0;
+    var i = labels.len;
+    while (i > 0) {
+        i -= 1;
+        if (labels[i]) |label| {
+            if (std.mem.eql(u8, label, name)) return depth;
+        }
+        depth += 1;
+    }
+    return null;
+}
+
+fn appendU32Leb(list: *std.ArrayList(u8), alloc: Allocator, value: u32) !void {
+    var v = value;
+    while (true) {
+        var byte: u8 = @intCast(v & 0x7F);
+        v >>= 7;
+        if (v != 0) byte |= 0x80;
+        try list.append(alloc, byte);
+        if (v == 0) break;
+    }
+}
+
+fn appendI32Leb(list: *std.ArrayList(u8), alloc: Allocator, value: i32) !void {
+    var v = value;
+    while (true) {
+        const byte: u8 = @intCast(@as(u32, @bitCast(v)) & 0x7F);
+        v >>= 7;
+        const done = (v == 0 and (byte & 0x40) == 0) or (v == -1 and (byte & 0x40) != 0);
+        try list.append(alloc, if (done) byte else byte | 0x80);
+        if (done) break;
+    }
+}
+
+fn appendName(list: *std.ArrayList(u8), alloc: Allocator, name: []const u8) !void {
+    try appendU32Leb(list, alloc, @intCast(name.len));
+    try list.appendSlice(alloc, name);
+}
+
+fn appendSection(module: *std.ArrayList(u8), alloc: Allocator, id: u8, payload: []const u8) !void {
+    try module.append(alloc, id);
+    try appendU32Leb(module, alloc, @intCast(payload.len));
+    try module.appendSlice(alloc, payload);
 }
 
 fn appendFmt(list: *std.ArrayList(u8), alloc: Allocator, comptime fmt: []const u8, args: anytype) !void {
@@ -1217,13 +1594,15 @@ fn parseArgs(ctx: *Ctx, args: []const [:0]const u8) !Options {
     return opts;
 }
 
-fn compileSource(ctx: *Ctx, src: []const u8) ![]const u8 {
+fn compileSource(ctx: *Ctx, src: []const u8) !Compiled {
     var lexer = Lexer{ .ctx = ctx, .src = src };
     const tokens = try lexer.tokenize();
     var parser = Parser{ .ctx = ctx, .toks = tokens };
     const program = try parser.parseProgram();
     var compiler = Compiler.init(ctx);
-    return compiler.compile(program);
+    const wat = try compiler.compile(program);
+    const wasm = try compiler.encodeWasm(program);
+    return .{ .wat = wat, .wasm = wasm };
 }
 
 fn run(init: std.process.Init) !void {
@@ -1242,34 +1621,19 @@ fn run(init: std.process.Init) !void {
         return err;
     };
 
-    const wat = try compileSource(&ctx, src);
+    const compiled = try compileSource(&ctx, src);
 
     const output: []const u8 = opts.output orelse blk: {
         const stem = if (std.mem.endsWith(u8, opts.input, ".wig")) opts.input[0 .. opts.input.len - 4] else opts.input;
         break :blk try std.fmt.allocPrint(alloc, "{s}.wasm", .{stem});
     };
 
-    const wat_path: []const u8 = opts.wat orelse try std.fmt.allocPrint(alloc, "{s}.wat", .{output});
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = wat_path, .data = wat });
-
-    if (opts.print_wat) std.debug.print("{s}", .{wat});
-
-    const result = std.process.run(alloc, io, .{
-        .argv = &.{ "wat2wasm", wat_path, "-o", output },
-    }) catch |err| {
-        std.debug.print("wig: cannot run wat2wasm: {s}\n", .{@errorName(err)});
-        return err;
-    };
-
-    if (!result.term.success()) {
-        std.debug.print("{s}", .{result.stderr});
-        std.debug.print("wig: WAT kept at {s}\n", .{wat_path});
-        return error.Wat2Wasm;
+    if (opts.wat) |wat_path| {
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = wat_path, .data = compiled.wat });
     }
+    if (opts.print_wat) std.debug.print("{s}", .{compiled.wat});
 
-    if (opts.wat == null) {
-        std.Io.Dir.cwd().deleteFile(io, wat_path) catch {};
-    }
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = compiled.wasm });
 }
 
 pub fn main(init: std.process.Init) void {
