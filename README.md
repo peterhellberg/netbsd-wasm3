@@ -74,6 +74,10 @@ List the built-in wex API:
 
 For Vim/Neovim completion of `wex.*`, source `wig/editors/wig.vim`.
 
+The `wig/Makefile` wraps the common tasks: `make`, `make install`
+(to `$(HOME)/.local/bin/wig` by default), `make wii`, `make test` and
+`make clean`.
+
 Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
 `break`/`continue`, arithmetic, comparisons and string literals. The wex host
 API is available through the reserved `wex` namespace (`wex.cls`, `wex.pset`,

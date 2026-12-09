@@ -548,6 +548,16 @@ Cross-compile the compiler for a Wii running NetBSD:
 zig build -Dtarget=powerpc-netbsd.11.0 -Dcpu=750 -Doptimize=ReleaseFast
 ```
 
+The `Makefile` provides the same tasks:
+
+```sh
+make          # native build
+make install  # install to $(HOME)/.local/bin/wig
+make wii      # cross-build to zig-out/wii/bin/wig
+make test     # check examples and run the Wig smoke test
+make clean
+```
+
 ## 13. Limits
 
 Wig intentionally has no:
