@@ -1,6 +1,6 @@
 # Wii WASM
 
-**wasm3 + wex + wig on NetBSD/powerpc**
+**wasm3 + wex on NetBSD/powerpc**
 
 A small toolkit for running WebAssembly on a Nintendo Wii running NetBSD,
 cross-compiled from a host machine with [Zig](https://ziglang.org).
@@ -17,7 +17,6 @@ cross-compiled from a host machine with [Zig](https://ziglang.org).
 ├── build.sh            Cross-builds wasm3 via Zig, applying the NetBSD WASI patch
 ├── netbsd-wasi.patch   Keeps a fresh wasm3 checkout buildable on NetBSD
 ├── examples/           Zig sources + prebuilt .wasm modules (fib, hello, sum)
-├── wig/                Wig compiler, editor support and examples
 └── wex/                wex: a tiny fantasy console running on the Wii
 ```
 
@@ -64,81 +63,17 @@ Build it with:
 
 ## wig
 
-`wig` is a deliberately small, Zig-like language for wex carts. It compiles
-`.wig` directly to WebAssembly and can also emit the intermediate WAT.
+Wig now lives in its own repository:
+[peterhellberg/wig](https://github.com/peterhellberg/wig).
 
-The compiler is written in Zig:
+Wig is a small, Zig-like language for wex carts. It compiles `.wig` directly to
+WebAssembly and provides the wex host API through the `wex` namespace. Build
+instructions, examples, editor support and the language specification are in
+that repository.
 
-```sh
-cd wig
-zig build
-./zig-out/bin/wig examples/bounce.wig -o examples/bounce.wasm
-```
-
-> [!TIP]
-> The `wig/Makefile` wraps the common tasks: `make`, `make install`
-> (to `$(HOME)/.local/bin/wig` by default), `make wii`, `make test` and
-> `make clean`.
-
-### Cross-compile for the Wii
-
-From the `wig/` directory:
-
-```sh
-zig build -Dtarget=powerpc-netbsd.11.0 -Dcpu=750 -Doptimize=ReleaseFast
-```
-
-> [!IMPORTANT]
-> This produces the `wig` compiler itself for NetBSD/powerpc. The `.wasm`
-> carts it produces are separate and run under `wex`.
-
-### Commands
-
-| Command | Purpose |
-| --- | --- |
-| `wig game.wig -o game.wasm` | Compile a cart |
-| `wig game.wig -o game.wasm --wat game.wat` | Compile and write WAT |
-| `wig check game.wig` | Parse and compile without writing output |
-| `wig builtins` | Print the wex API |
-| `wig init mygame` | Create `mygame.wig` from the starter cart |
-
-### Editor support
-
-For Vim/Neovim, source `wig/editors/wig.vim`.
-
-- `.wig` filetype detection and syntax highlighting
-- `wex.*` completion: `<Tab>` after `wex.`, `<Tab>`/`<S-Tab>` to move,
-  `<CR>` to accept
-- `§` on a function name to show its signature
-
-### Language
-
-Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
-`break`/`continue`, arithmetic, comparisons and string literals.
-
-The wex host API uses the reserved `wex` namespace:
-
-```wig
-wex.cls(0);
-wex.text("HELLO", 4, 4, 12);
-
-if (wex.btn(wex.LEFT) != 0) { }
-```
-
-It includes `wex.cls`, `wex.pset`, `wex.rect`, `wex.circ`, `wex.line`, `wex.tri`,
-`wex.blit`, `wex.pal`, `wex.text`, `wex.btn`, `wex.btnp`, `wex.mx`, `wex.my` and
-`wex.mbtn`, plus `wex.WIDTH`, `wex.HEIGHT` and the button constants
-`wex.LEFT` through `wex.X`.
-
-There are no structs, arrays, pointers or user-defined types: every value is
-an i32 (or `void` for a function result).
-
-### Examples and documentation
-
-- `wig/examples/bounce.wig` - a small wex cart
-- `wig/examples/tour.wig` - uses every wex builtin
-- `wig/examples/wig-test.wig` - a pure-Wig smoke test
-- `wig/docs/WIG.md` - the full language specification
+> [!NOTE]
+> The Wig compiler, examples and editor files are no longer part of this
+> repository.
 
 ## Requirements
 
