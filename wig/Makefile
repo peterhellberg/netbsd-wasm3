@@ -58,7 +58,7 @@ test: build
 
 fmt:
 	$(WZL) -w
-	$(ZIG) fmt build.zig src/main.zig
+	$(ZIG) fmt build.zig src/*.zig
 
 clean:
 	rm -rf zig-out .zig-cache

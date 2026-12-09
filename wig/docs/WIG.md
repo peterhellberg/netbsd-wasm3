@@ -4,7 +4,8 @@ Wig is a small, Zig-like language for writing carts for the `wex` fantasy
 console. It is deliberately limited: every value is a 32-bit integer, there are
 no user-defined types, and the wex host API is available without declarations.
 
-The reference implementation lives in `wig/src/main.zig`. It lowers Wig to WAT
+The reference implementation lives under `wig/src/` (the CLI entry point is
+`main.zig`). It lowers Wig to WAT
 and also encodes the WebAssembly binary directly; `--wat` writes the
 intermediate WAT when it is useful.
 
