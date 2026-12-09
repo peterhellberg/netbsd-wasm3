@@ -1583,8 +1583,11 @@ fn appendWatStringZ(list: *std.ArrayList(u8), alloc: Allocator, data: []const u8
 // Driver
 // ---------------------------------------------------------------------------
 
+const Command = enum { compile, check, builtins };
+
 const Options = struct {
-    input: []const u8,
+    command: Command = .compile,
+    input: []const u8 = "",
     output: ?[]const u8 = null,
     wat: ?[]const u8 = null,
     print_wat: bool = false,
@@ -1593,14 +1596,33 @@ const Options = struct {
 fn usage() void {
     std.debug.print(
         \\usage: wig input.wig [-o output.wasm] [--wat output.wat] [--print-wat]
+        \\       wig check input.wig
+        \\       wig builtins
         \\
-        \\Compile a Wig source file to WebAssembly through WAT.
+        \\Compile a Wig source file to WebAssembly. `check` parses and compiles
+        \\without writing a file; `builtins` prints the wex API.
         \\
     , .{});
 }
 
 fn parseArgs(ctx: *Ctx, args: []const [:0]const u8) !Options {
     if (args.len < 2) {
+        usage();
+        return error.Usage;
+    }
+
+    if (std.mem.eql(u8, args[1], "builtins")) {
+        if (args.len != 2) return ctx.fail(null, "builtins takes no arguments", .{});
+        return .{ .command = .builtins };
+    }
+
+    if (std.mem.eql(u8, args[1], "check")) {
+        if (args.len < 3) return ctx.fail(null, "check expects an input file", .{});
+        if (args.len > 3) return ctx.fail(null, "check takes one input file", .{});
+        return .{ .command = .check, .input = args[2] };
+    }
+
+    if (std.mem.eql(u8, args[1], "-h") or std.mem.eql(u8, args[1], "--help")) {
         usage();
         return error.Usage;
     }
@@ -1640,6 +1662,24 @@ fn compileSource(ctx: *Ctx, src: []const u8) !Compiled {
     return .{ .wat = wat, .wasm = wasm };
 }
 
+fn printBuiltins(alloc: Allocator, io: std.Io) !void {
+    var out: std.ArrayList(u8) = .empty;
+
+    for (builtin_consts) |c| {
+        try appendFmt(&out, alloc, "wex.{s} = {d}\n", .{ c.name, c.value });
+    }
+    for (builtins) |b| {
+        try appendFmt(&out, alloc, "wex.{s}(", .{b.name});
+        for (b.params, 0..) |_, idx| {
+            if (idx > 0) try out.appendSlice(alloc, ", ");
+            try out.appendSlice(alloc, "i32");
+        }
+        try out.appendSlice(alloc, if (b.ret == .void) ") void\n" else ") i32\n");
+    }
+
+    try std.Io.File.stdout().writeStreamingAll(io, out.items);
+}
+
 fn run(init: std.process.Init) !void {
     const alloc = init.arena.allocator();
     const io = init.io;
@@ -1651,12 +1691,20 @@ fn run(init: std.process.Init) !void {
         else => return err,
     };
 
+    if (opts.command == .builtins) {
+        try printBuiltins(alloc, io);
+        return;
+    }
+
+    if (opts.input.len != 0) ctx.path = opts.input;
+
     const src = std.Io.Dir.cwd().readFileAlloc(io, opts.input, alloc, .limited(8 * 1024 * 1024)) catch |err| {
         std.debug.print("wig: {s}: {s}\n", .{ opts.input, @errorName(err) });
         return err;
     };
 
     const compiled = try compileSource(&ctx, src);
+    if (opts.command == .check) return;
 
     const output: []const u8 = opts.output orelse blk: {
         const stem = if (std.mem.endsWith(u8, opts.input, ".wig")) opts.input[0 .. opts.input.len - 4] else opts.input;
