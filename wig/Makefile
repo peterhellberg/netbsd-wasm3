@@ -1,6 +1,7 @@
 # Wig compiler build, install, cross-build and tests.
 
 ZIG ?= zig
+WZL ?= wzl
 OPTIMIZE ?= ReleaseFast
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
@@ -50,6 +51,7 @@ test: build
 	echo "wig tests passed"
 
 fmt:
+	$(WZL) -w
 	$(ZIG) fmt build.zig src/main.zig
 
 clean:
