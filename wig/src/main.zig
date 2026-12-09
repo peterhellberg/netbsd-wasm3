@@ -33,7 +33,7 @@ const Ctx = struct {
 };
 
 const symbols2 = [_][]const u8{ "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=" };
-const symbols1 = "(){}:;,=+-*/%<>!";
+const symbols1 = "(){}:;,=+-*/%<>!.";
 
 const Lexer = struct {
     ctx: *Ctx,
@@ -266,6 +266,7 @@ const Program = []Item;
 const reserved = [_][]const u8{
     "const", "var", "fn", "export", "extern", "if", "else", "while",
     "return", "break", "continue", "true", "false", "and", "or", "not",
+    "wex",
 };
 
 fn isReserved(text: []const u8) bool {
@@ -571,6 +572,24 @@ const Parser = struct {
             self.i += 1;
             return self.mkExpr(.{ .int = 0 });
         }
+        if (tok.kind == .ident and std.mem.eql(u8, tok.text, "wex")) {
+            self.i += 1;
+            _ = try self.expect(".");
+            const member = try self.expectIdent();
+            const name = try std.fmt.allocPrint(self.ctx.alloc, "wex.{s}", .{member});
+            if (self.accept("(")) {
+                var args: std.ArrayList(*Expr) = .empty;
+                if (!self.at(")")) {
+                    while (true) {
+                        try args.append(self.ctx.alloc, try self.parseExpr());
+                        if (!self.accept(",")) break;
+                    }
+                }
+                _ = try self.expect(")");
+                return self.mkExpr(.{ .call = .{ .name = name, .args = try args.toOwnedSlice(self.ctx.alloc) } });
+            }
+            return self.mkExpr(.{ .ident = name });
+        }
         if (tok.kind == .ident and !isReserved(tok.text)) {
             const name = try self.expectIdent();
             if (self.accept("(")) {
@@ -665,6 +684,11 @@ fn builtinConst(name: []const u8) ?i64 {
     return null;
 }
 
+fn wexMember(name: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, name, "wex.")) return null;
+    return name[4..];
+}
+
 const Data = struct { offset: u32, bytes: []const u8 };
 
 const GlobalDef = struct { name: []const u8, value: i64 };
@@ -725,6 +749,10 @@ const Compiler = struct {
     }
 
     fn resolve(self: *Compiler, name: []const u8) !Symbol {
+        if (wexMember(name)) |member| {
+            if (builtinConst(member)) |value| return .{ .kind = .constant, .typ = .i32, .value = value };
+            return self.fail("unknown wex constant '{s}'", .{name});
+        }
         var k = self.scopes.items.len;
         while (k > 0) {
             k -= 1;
@@ -732,7 +760,6 @@ const Compiler = struct {
         }
         if (self.globals.get(name)) |sym| return sym;
         if (self.consts.get(name)) |value| return .{ .kind = .constant, .typ = .i32, .value = value };
-        if (builtinConst(name)) |value| return .{ .kind = .constant, .typ = .i32, .value = value };
         return self.fail("unknown name '{s}'", .{name});
     }
 
@@ -754,8 +781,11 @@ const Compiler = struct {
         return switch (expr.*) {
             .int => |v| v,
             .ident => |name| blk: {
+                if (wexMember(name)) |member| {
+                    if (builtinConst(member)) |v| break :blk v;
+                    return self.fail("constant expression cannot use '{s}'", .{name});
+                }
                 if (self.consts.get(name)) |v| break :blk v;
-                if (builtinConst(name)) |v| break :blk v;
                 return self.fail("constant expression cannot use '{s}'", .{name});
             },
             .unary => |u| blk: {
@@ -803,7 +833,10 @@ const Compiler = struct {
             .int, .str, .unary, .binary => .i32,
             .ident => |name| (try self.resolve(name)).typ,
             .call => |call| blk: {
-                if (builtin(call.name)) |b| break :blk b.ret;
+                if (wexMember(call.name)) |member| {
+                    if (builtin(member)) |b| break :blk b.ret;
+                    return self.fail("unknown wex function '{s}'", .{call.name});
+                }
                 if (self.funcs.get(call.name)) |decl| break :blk decl.ret;
                 if (self.externs.get(call.name)) |decl| break :blk decl.ret;
                 return self.fail("unknown function '{s}'", .{call.name});
@@ -818,12 +851,15 @@ const Compiler = struct {
     }
 
     fn checkCall(self: *Compiler, call: anytype) !void {
-        if (builtin(call.name)) |b| {
-            if (b.params.len != call.args.len) {
-                return self.fail("{s} expects {d} argument(s), got {d}", .{ call.name, b.params.len, call.args.len });
+        if (wexMember(call.name)) |member| {
+            if (builtin(member)) |b| {
+                if (b.params.len != call.args.len) {
+                    return self.fail("{s} expects {d} argument(s), got {d}", .{ call.name, b.params.len, call.args.len });
+                }
+                try self.used_imports.put(member, {});
+                return;
             }
-            try self.used_imports.put(call.name, {});
-            return;
+            return self.fail("unknown wex function '{s}'", .{call.name});
         }
         if (self.funcs.get(call.name)) |decl| {
             if (decl.params.len != call.args.len) {
@@ -911,8 +947,8 @@ const Compiler = struct {
                     try self.requireI32(arg, "call argument");
                     try self.emitExpr(arg);
                 }
-                if (builtin(call.name) != null) {
-                    try self.line("call $imp_{s}", .{call.name});
+                if (wexMember(call.name)) |member| {
+                    try self.line("call $imp_{s}", .{member});
                 } else if (self.externs.contains(call.name)) {
                     try self.line("call $ext_{s}", .{call.name});
                 } else {
@@ -1072,7 +1108,6 @@ const Compiler = struct {
         for (program) |*item| {
             switch (item.*) {
                 .func => |f| {
-                    if (builtin(f.name) != null) return self.fail("'{s}' is a built-in wex function", .{f.name});
                     if (self.funcs.contains(f.name) or self.externs.contains(f.name)) return self.fail("function '{s}' is already declared", .{f.name});
                     if (f.extern_) {
                         try self.externs.put(f.name, f);

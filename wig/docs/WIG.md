@@ -32,7 +32,7 @@ used as identifiers:
 
 ```text
 const var fn export extern if else while return break continue
-true false and or not
+true false and or not wex
 ```
 
 Type names such as `i32` are contextual, not reserved.
@@ -98,12 +98,12 @@ At least one function is normally required for a useful cart.
 ### 4.1 Constants
 
 ```wig
-const WIDTH = 320;
+const TILE = 16;
 const MASK: i32 = 0xFF;
 ```
 
 Constants are evaluated at compile time in source order. A constant
-initializer may use integer literals, earlier constants, built-in constants and
+initializer may use integer literals, earlier constants, `wex` constants and
 constant operators. Forward references to later constants are not supported.
 
 Top-level constants are compile-time values; they do not occupy WebAssembly
@@ -308,7 +308,7 @@ Division or remainder by zero traps at runtime.
 
 ```wig
 add(1, 2)
-cls(0)
+wex.cls(0)
 update()
 ```
 
@@ -323,44 +323,53 @@ used as an operand, argument, initializer or return value.
 - Function bodies, `if` branches, `while` bodies and bare blocks each introduce
   a scope.
 - Parameters belong to the function body's outer scope.
-- Lookup proceeds from the innermost scope outward, then globals, constants and
-  finally built-in constants.
+- Lookup proceeds from the innermost scope outward, then globals and constants.
 - Local variables may shadow parameters and globals in nested scopes.
 - Functions have their own namespace: a function name does not conflict with a
   variable of the same name.
+- The `wex` namespace is reserved and is not a normal variable.
 
 ## 8. Built-in wex API
 
-The following functions are imported from `"env"` when called:
+The wex API is reached through the reserved `wex` namespace. There is no import
+declaration:
 
 ```wig
-fn cls(color: i32) void;
-fn pset(x: i32, y: i32, color: i32) void;
-fn rect(x: i32, y: i32, w: i32, h: i32, color: i32) void;
-fn circ(x: i32, y: i32, r: i32, color: i32) void;
-fn line(x0: i32, y0: i32, x1: i32, y1: i32, color: i32) void;
-fn tri(x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, color: i32) void;
-fn blit(data: i32, x: i32, y: i32, w: i32, h: i32, key: i32) void;
-fn pal(index: i32, rgb: i32) void;
-fn text(s: i32, x: i32, y: i32, color: i32) void;
-fn btn(button: i32) i32;
-fn btnp(button: i32) i32;
-fn mx() i32;
-fn my() i32;
-fn mbtn(button: i32) i32;
+wex.cls(0)
+wex.pal(0, 0x0B1020)
+if (wex.btn(wex.LEFT) != 0) { }
+```
+
+The following functions are imported from `"env"` when called:
+
+```text
+wex.cls(color: i32) void
+wex.pset(x: i32, y: i32, color: i32) void
+wex.rect(x: i32, y: i32, w: i32, h: i32, color: i32) void
+wex.circ(x: i32, y: i32, r: i32, color: i32) void
+wex.line(x0: i32, y0: i32, x1: i32, y1: i32, color: i32) void
+wex.tri(x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, color: i32) void
+wex.blit(data: i32, x: i32, y: i32, w: i32, h: i32, key: i32) void
+wex.pal(index: i32, rgb: i32) void
+wex.text(s: i32, x: i32, y: i32, color: i32) void
+wex.btn(button: i32) i32
+wex.btnp(button: i32) i32
+wex.mx() i32
+wex.my() i32
+wex.mbtn(button: i32) i32
 ```
 
 The following constants are predefined:
 
 ```text
-WIDTH = 320    HEIGHT = 180
-LEFT = 0       RIGHT = 1
-UP = 2         DOWN = 3
-Z = 4          X = 5
+wex.WIDTH = 320    wex.HEIGHT = 180
+wex.LEFT = 0       wex.RIGHT = 1
+wex.UP = 2         wex.DOWN = 3
+wex.Z = 4          wex.X = 5
 ```
 
 A string literal can be passed wherever the host expects a pointer, including
-`text` and `blit`.
+`wex.text` and `wex.blit`.
 
 ## 9. Memory and strings
 
@@ -427,8 +436,11 @@ primary     = INT
             | STRING
             | "true"
             | "false"
+            | wex_access
             | IDENT [ "(" [ expr { "," expr } ] ")" ]
             | "(" expr ")" ;
+
+wex_access  = "wex" "." IDENT [ "(" [ expr { "," expr } ] ")" ] ;
 ```
 
 ## 11. Examples
@@ -442,28 +454,28 @@ var dx: i32 = 2;
 var dy: i32 = 1;
 
 export fn boot() void {
-    pal(0, 0x0B1020);
-    pal(10, 0x5FC9F8);
-    pal(12, 0xF4F4F4);
+    wex.pal(0, 0x0B1020);
+    wex.pal(10, 0x5FC9F8);
+    wex.pal(12, 0xF4F4F4);
 }
 
 export fn update() void {
-    cls(0);
+    wex.cls(0);
 
     x += dx;
     y += dy;
 
-    if (x < 8 or x > WIDTH - 8) {
+    if (x < 8 or x > wex.WIDTH - 8) {
         dx = 0 - dx;
     }
-    if (y < 24 or y > HEIGHT - 8) {
+    if (y < 24 or y > wex.HEIGHT - 8) {
         dy = 0 - dy;
     }
 
-    circ(x, y, 6, 10);
-    text("WIG ON WEX", 116, 4, 12);
+    wex.circ(x, y, 6, 10);
+    wex.text("WIG ON WEX", 116, 4, 12);
 
-    if (btnp(Z) != 0) {
+    if (wex.btnp(wex.Z) != 0) {
         dx = 0 - dx;
         dy = 0 - dy;
     }
@@ -532,7 +544,7 @@ Wig intentionally has no:
 - bitwise operators or shifts
 - unsigned arithmetic
 - closures or function values
-- modules or imports other than the built-in wex API and `extern fn`
+- modules or imports other than the built-in wex namespace and `extern fn`
 - local constants
 
 These limits keep both the language and the compiler small enough to run on

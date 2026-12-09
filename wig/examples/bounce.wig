@@ -9,31 +9,31 @@ var dx: i32 = 2;
 var dy: i32 = 1;
 
 export fn boot() void {
-    pal(0, 0x0B1020);
-    pal(5, 0xFFE66D);
-    pal(10, 0x5FC9F8);
-    pal(12, 0xF4F4F4);
+    wex.pal(0, 0x0B1020);
+    wex.pal(5, 0xFFE66D);
+    wex.pal(10, 0x5FC9F8);
+    wex.pal(12, 0xF4F4F4);
 }
 
 export fn update() void {
-    cls(0);
+    wex.cls(0);
 
     x += dx;
     y += dy;
 
-    if (x < 8 or x > WIDTH - 8) {
+    if (x < 8 or x > wex.WIDTH - 8) {
         dx = 0 - dx;
     }
-    if (y < 24 or y > HEIGHT - 8) {
+    if (y < 24 or y > wex.HEIGHT - 8) {
         dy = 0 - dy;
     }
 
-    circ(x, y, 6, 10);
-    pset(x - 2, y - 2, 12);
+    wex.circ(x, y, 6, 10);
+    wex.pset(x - 2, y - 2, 12);
 
-    text("WIG ON WEX", 116, 4, 12);
+    wex.text("WIG ON WEX", 116, 4, 12);
 
-    if (btnp(Z) != 0) {
+    if (wex.btnp(wex.Z) != 0) {
         dx = 0 - dx;
         dy = 0 - dy;
     }

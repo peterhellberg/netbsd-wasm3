@@ -62,9 +62,9 @@ zig build -Dtarget=powerpc-netbsd.11.0 -Dcpu=750 -Doptimize=ReleaseFast
 
 Wig has i32 values, globals, functions, locals, `if`/`else`, `while`,
 `break`/`continue`, arithmetic, comparisons and string literals. The wex host
-API is built in (`cls`, `pset`, `rect`, `circ`, `line`, `tri`, `blit`, `pal`,
-`text`, `btn`, `btnp`, `mx`, `my`, `mbtn`), along with `WIDTH`, `HEIGHT` and the
-button constants `LEFT` through `X`.
+API is available through the reserved `wex` namespace (`wex.cls`, `wex.pset`,
+`wex.text`, `wex.btn`, ...), along with `wex.WIDTH`, `wex.HEIGHT` and the button
+constants `wex.LEFT` through `wex.X`.
 
 There are no structs, arrays, pointers or user-defined types: every value is an
 i32 (or `void` for a function result).
